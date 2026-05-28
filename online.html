@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>谁是卧底？- 联机版</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            crazyYellow: '#FEF08A',
+            crazyPink: '#FBCFE8',
+            crazyGreen: '#BBF7D0',
+            crazyOrange: '#FED7AA',
+            crazyCyan: '#A5F3FC',
+            brutalBlack: '#000000',
+          },
+          fontFamily: {
+            heading: ['"ZCOOL KuaiLe"', 'sans-serif'],
+            body: ['"Fredoka"', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    ::-webkit-scrollbar { width: 10px; }
+    ::-webkit-scrollbar-track { background: #FEF08A; border-left: 4px solid #000000; }
+    ::-webkit-scrollbar-thumb { background: #000000; border-radius: 0px; }
+    body {
+      background-color: #FBCFE8;
+      background-image: radial-gradient(#000000 15%, transparent 16%), radial-gradient(#000000 15%, transparent 16%);
+      background-size: 30px 30px;
+      background-position: 0 0, 15px 15px;
+      font-family: "Fredoka", sans-serif;
+      color: #000000;
+    }
+    .brutal-card {
+      background: #FFFFFF;
+      border: 4px solid #000000;
+      box-shadow: 6px 6px 0px 0px #000000;
+      transition: all 0.2s ease;
+    }
+    .brutal-card:hover {
+      transform: translate(-2px, -2px);
+      box-shadow: 8px 8px 0px 0px #000000;
+    }
+    .brutal-btn {
+      border: 4px solid #000000;
+      box-shadow: 4px 4px 0px 0px #000000;
+      transition: all 0.1s ease;
+    }
+    .brutal-btn:active {
+      transform: translate(3px, 3px);
+      box-shadow: 1px 1px 0px 0px #000000;
+    }
+    .brutal-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .active-turn {
+      box-shadow: 0 0 0 4px #000000, 0 0 0 8px #FEF08A;
+      transform: scale(1.02);
+    }
+    .eliminated {
+      opacity: 0.45;
+      filter: grayscale(100%);
+    }
+    .perspective-1000 { perspective: 1000px; }
+    .rotate-y-180 { transform: rotateY(180deg); }
+    .backface-hidden { backface-visibility: hidden; }
+    .flip-card-inner { transition: transform 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275); transform-style: preserve-3d; }
+    @keyframes wacky-shake {
+      0% { transform: translate(0, 0) rotate(0deg); }
+      20% { transform: translate(-3px, 2px) rotate(-3deg); }
+      40% { transform: translate(2px, -1px) rotate(2deg); }
+      60% { transform: translate(-2px, -2px) rotate(-1deg); }
+      80% { transform: translate(2px, 2px) rotate(3deg); }
+      100% { transform: translate(0, 0) rotate(0deg); }
+    }
+    .wacky-active { animation: wacky-shake 0.4s infinite; }
+  </style>
+</head>
+<body class="flex flex-col min-h-screen justify-between p-4">
+
+  <header class="w-full brutal-card bg-crazyYellow p-4 flex flex-col md:flex-row justify-between items-center gap-4 z-50">
+    <div class="flex items-center gap-3">
+      <span class="text-4xl animate-bounce">🤪</span>
+      <div>
+        <h1 class="font-heading text-4xl tracking-wide uppercase">谁是卧底？</h1>
+        <p class="text-xs font-bold text-slate-700">联机大乱斗版</p>
+      </div>
+    </div>
+    <div id="conn-status" class="text-sm font-black bg-white border-2 border-black px-4 py-1.5 shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]">
+      连接状态: <span class="text-gray-500">未连接</span>
+    </div>
+  </header>
+
+  <main class="flex-grow my-6 flex flex-col items-center justify-center gap-6">
+
+    <!-- ========== 联机大厅 ========== -->
+    <div id="lobby-screen" class="w-full max-w-xl brutal-card bg-white p-6 flex flex-col gap-5">
+      <div class="text-center">
+        <span class="text-6xl">🌐</span>
+        <h2 class="font-heading text-3xl text-black tracking-wider mt-2">联机大厅</h2>
+        <p class="text-sm font-bold text-gray-600 mt-1">和好友一起抓卧底！</p>
+      </div>
+      <div class="w-full h-1 bg-black"></div>
+
+      <div class="flex flex-col gap-3">
+        <label class="text-sm font-black uppercase tracking-wider text-pink-600">你的昵称</label>
+        <input id="player-name" type="text" class="w-full bg-white border-4 border-black p-3 text-sm font-bold outline-none focus:bg-pink-50" placeholder="输入你的昵称..." value="玩家">
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <button onclick="showCreateRoom()" class="brutal-btn bg-crazyGreen py-3 px-4 font-bold text-sm hover:bg-green-300 flex items-center gap-2 justify-center">
+          <i class="fa-solid fa-plus"></i> 创建房间
+        </button>
+        <button onclick="showJoinRoom()" class="brutal-btn bg-crazyOrange py-3 px-4 font-bold text-sm hover:bg-orange-300 flex items-center gap-2 justify-center">
+          <i class="fa-solid fa-door-open"></i> 加入房间
+        </button>
+      </div>
+
+      <div id="create-room-panel" class="hidden flex-col gap-3">
+        <div class="w-full h-1 bg-black"></div>
+        <label class="text-sm font-black uppercase tracking-wider text-purple-600">房间配置</label>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="text-xs font-bold block mb-1">总人数</label>
+            <select id="cfg-total" class="w-full border-4 border-black p-2 text-sm font-bold bg-white">
+              <option value="4" selected>4人</option>
+              <option value="5">5人</option>
+              <option value="6">6人</option>
+              <option value="7">7人</option>
+              <option value="8">8人</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs font-bold block mb-1">AI数量</label>
+            <select id="cfg-ai" class="w-full border-4 border-black p-2 text-sm font-bold bg-white">
+              <option value="0">0</option>
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3" selected>3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+              <option value="6">6</option>
+              <option value="7">7</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs font-bold block mb-1">卧底数</label>
+            <select id="cfg-spy" class="w-full border-4 border-black p-2 text-sm font-bold bg-white">
+              <option value="1" selected>1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+            </select>
+          </div>
+        </div>
+        <button onclick="createRoom()" class="w-full brutal-btn bg-crazyPink text-black font-black py-3 uppercase tracking-widest text-sm">
+          <i class="fa-solid fa-hammer"></i> 创建并进入
+        </button>
+      </div>
+
+      <div id="join-room-panel" class="hidden flex-col gap-3">
+        <div class="w-full h-1 bg-black"></div>
+        <label class="text-sm font-black uppercase tracking-wider text-purple-600">输入房间号</label>
+        <input id="join-room-id" type="text" class="w-full bg-white border-4 border-black p-3 text-sm font-bold outline-none focus:bg-purple-50 uppercase" placeholder="如: ABC123">
+        <button onclick="joinRoom()" class="w-full brutal-btn bg-crazyPink text-black font-black py-3 uppercase tracking-widest text-sm">
+          <i class="fa-solid fa-right-to-bracket"></i> 加入房间
+        </button>
+      </div>
+    </div>
+
+    <!-- ========== 房间等待界面 ========== -->
+    <div id="room-screen" class="w-full max-w-xl brutal-card bg-white p-6 flex-col gap-5 hidden">
+      <div class="flex justify-between items-center">
+        <div>
+          <h2 class="font-heading text-2xl">房间 <span id="room-id-display" class="text-red-500">---</span></h2>
+          <p class="text-xs font-bold text-gray-500" id="room-config-display">4人 | 3AI | 1卧底</p>
+        </div>
+        <button onclick="leaveRoom()" class="brutal-btn bg-gray-300 text-black px-3 py-1 text-xs font-bold hover:bg-gray-400">
+          <i class="fa-solid fa-sign-out-alt"></i> 退出
+        </button>
+      </div>
+      <div class="w-full h-1 bg-black"></div>
+
+      <div>
+        <label class="text-sm font-black uppercase tracking-wider text-pink-600 block mb-2">玩家列表</label>
+        <div id="player-list" class="flex flex-col gap-2"></div>
+      </div>
+
+      <div id="host-controls" class="hidden flex-col gap-3">
+        <div class="w-full h-1 bg-black"></div>
+        <label class="text-sm font-black uppercase tracking-wider text-purple-600">游戏主题</label>
+        <textarea id="room-theme" rows="2" maxlength="100" class="w-full bg-white border-4 border-black p-3 text-sm font-bold outline-none resize-none" placeholder="输入主题，比如：打工人发疯、大厂黑话..."></textarea>
+        <button id="start-game-btn" onclick="startGame()" class="w-full brutal-btn bg-crazyGreen text-black font-black py-3 uppercase tracking-widest text-sm">
+          <i class="fa-solid fa-play"></i> 开始游戏
+        </button>
+      </div>
+
+      <div id="guest-controls" class="flex flex-col gap-2">
+        <button id="ready-btn" onclick="toggleReady()" class="w-full brutal-btn bg-crazyOrange text-black font-black py-3 uppercase tracking-widest text-sm">
+          <i class="fa-solid fa-check"></i> 准备
+        </button>
+      </div>
+    </div>
+
+    <!-- ========== 游戏界面 ========== -->
+    <div id="game-screen" class="w-full max-w-7xl flex-col gap-6 hidden">
+      <div class="text-center">
+        <div class="font-heading text-5xl text-black uppercase tracking-wider mb-2">第 <span id="game-round" class="text-red-500">1</span> 轮</div>
+        <p id="game-phase-text" class="bg-white border-4 border-black py-2 px-6 font-bold text-lg inline-block shadow-[4px_4px_0px_0px_rgba(0,0,0,1)]">
+          等待游戏开始...
+        </p>
+      </div>
+
+      <div id="game-cards" class="w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 items-stretch"></div>
+
+      <div id="game-log" class="w-full brutal-card bg-white p-4">
+        <div class="flex items-center justify-between mb-2 border-b-2 border-black pb-2">
+          <span class="text-sm font-black tracking-widest uppercase">🌀 智脑CPU发热脑回路碎碎念</span>
+        </div>
+        <div id="log-content" class="h-28 overflow-y-auto bg-crazyYellow bg-opacity-30 border-2 border-black p-3 font-mono text-xs text-black flex flex-col gap-2"></div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- 通知弹窗 -->
+  <div id="notification" class="fixed top-6 left-1/2 transform -translate-x-1/2 bg-white border-4 border-black text-black px-6 py-4 rounded-none shadow-[6px_6px_0px_0px_rgba(0,0,0,1)] z-[100] transition-all duration-300 ease-out translate-y-[-150%] opacity-0 flex items-center gap-3">
+    <span class="text-2xl">⚠️</span>
+    <span id="notification-msg" class="font-black text-sm"></span>
+  </div>
+
+  <!-- 游戏结束 -->
+  <div id="game-over-modal" class="fixed inset-0 bg-black bg-opacity-70 z-[200] flex items-center justify-center p-4 hidden">
+    <div class="bg-white border-4 border-black max-w-2xl w-full p-8 flex flex-col gap-6 shadow-[10px_10px_0px_0px_rgba(0,0,0,1)]">
+      <div class="text-center">
+        <span id="final-badge" class="px-4 py-1.5 bg-crazyYellow border-2 border-black text-sm font-black uppercase inline-block mb-3">RESULT</span>
+        <h2 id="final-title" class="font-heading text-5xl text-black tracking-widest uppercase mb-2">OPERATIONAL STATUS</h2>
+        <p id="final-summary" class="text-sm font-bold text-gray-700 leading-relaxed"></p>
+      </div>
+      <div class="w-full h-1 bg-black"></div>
+      <div class="grid grid-cols-2 gap-4 bg-crazyPink border-4 border-black p-4 text-center">
+        <div><span class="text-xs font-black uppercase text-gray-600">平民词</span><span id="final-flat" class="text-2xl font-black font-heading tracking-wide block">-</span></div>
+        <div><span class="text-xs font-black uppercase text-gray-600">卧底词</span><span id="final-spy" class="text-2xl font-black font-heading tracking-wide text-red-600 block">-</span></div>
+      </div>
+      <div class="flex flex-col gap-2">
+        <span class="text-xs text-black uppercase font-black">🎤 精神病院长赛后爆笑点评:</span>
+        <div id="final-comment" class="bg-crazyYellow border-4 border-black p-3 text-xs font-bold h-28 overflow-y-auto leading-relaxed"></div>
+      </div>
+      <button onclick="backToLobby()" class="w-full brutal-btn bg-crazyGreen text-black font-black py-4 uppercase font-heading tracking-widest text-lg">
+        返回大厅
+      </button>
+    </div>
+  </div>
+
+<script>
+// ==================== 配置 ====================
+const WS_URL = "ws://localhost:3000"; // 本地开发
+// const WS_URL = "wss://你的服务器域名.com"; // 上公网后改这里
+
+// ==================== Socket.io ====================
+let socket = null;
+let mySocketId = "";
+let myPlayerIndex = -1;
+let roomState = null;
+let gameState = null;
+let privateInfo = null; // { role, word }
+
+function connect() {
+  socket = io(WS_URL);
+
+  socket.on("connect", () => {
+    mySocketId = socket.id;
+    updateConnStatus(true, "已连接");
+  });
+
+  socket.on("disconnect", () => {
+    updateConnStatus(false, "已断开");
+    showNotification("与服务器断开连接，请刷新页面重试");
+  });
+
+  socket.on("error", (data) => {
+    showNotification(data.message || "出错了");
+  });
+
+  // 房间事件
+  socket.on("room_created", (data) => {
+    enterRoom(data.roomId, data.config);
+  });
+
+  socket.on("room_joined", (data) => {
+    enterRoom(data.roomId);
+  });
+
+  socket.on("room_state", (data) => {
+    roomState = data;
+    renderRoom();
+  });
+
+  socket.on("room_left", () => {
+    showScreen("lobby");
+  });
+
+  // 游戏事件
+  socket.on("game_started", (data) => {
+    showScreen("game");
+    document.getElementById("game-phase-text").innerText = "游戏开始！请查看你的词...";
+    log("[系统] 游戏开始！主题: " + data.theme);
+    // 找到自己的玩家索引
+    const me = data.publicState.players.find(p => p.id === mySocketId);
+    if (me) myPlayerIndex = me.index;
+    renderGameCards(data.publicState);
+  });
+
+  socket.on("private_info", (data) => {
+    privateInfo = data;
+    log("[系统] 你的身份已发放，点击查看...");
+    // 重新渲染自己的关键词卡片
+    renderGameCards(gameState);
+  });
+
+  socket.on("speaking_turn", (data) => {
+    document.getElementById("game-phase-text").innerText = data.name + " 正在发言... (第" + data.round + "轮)";
+    highlightSpeaker(data.playerIndex);
+    if (data.playerIndex === myPlayerIndex) {
+      enableMyInput();
+    }
+  });
+
+  socket.on("player_spoke", (data) => {
+    addPlayerSpeech(data.playerIndex, data.name, data.description, data.round);
+    log("[" + data.name + "] " + data.description);
+  });
+
+  socket.on("voting_phase", (data) => {
+    document.getElementById("game-phase-text").innerText = "投票阶段！请选择你认为的卧底";
+    gameState = data.publicState;
+    // 不清空重新渲染，只启用投票按钮
+    if (gameState.players[myPlayerIndex].alive) {
+      enableVoting(data.publicState);
+    }
+  });
+
+  socket.on("vote_cast", (data) => {
+    log("[" + data.name + "] 投票给 " + data.targetName + " - " + data.reason);
+    // 在对应玩家卡片上显示投票理由
+    const voteDisplay = document.getElementById("vote-display-" + data.playerIndex);
+    const voteTarget = document.getElementById("vote-target-" + data.playerIndex);
+    if (voteDisplay && voteTarget) {
+      voteDisplay.classList.remove("hidden");
+      voteTarget.innerText = data.targetName + " (" + data.reason + ")";
+    }
+  });
+
+  socket.on("vote_tie", (data) => {
+    showNotification("平票！无人出局，进入下一轮...");
+    log("[系统] 平票！无人出局");
+  });
+
+  socket.on("player_eliminated", (data) => {
+    const roleText = data.isSpy ? "卧底" : "平民";
+    showNotification(data.name + " 被淘汰！（" + roleText + "）");
+    log("[系统] " + data.name + " 被淘汰！（" + roleText + "）");
+    updatePlayerAlive(data.playerIndex, false);
+  });
+
+  socket.on("round_started", (data) => {
+    document.getElementById("game-round").innerText = data.round;
+    clearVotes();
+  });
+
+  socket.on("game_over", (data) => {
+    showGameOver(data);
+  });
+}
+
+// ==================== UI 控制 ====================
+function showScreen(name) {
+  document.getElementById("lobby-screen").classList.add("hidden");
+  document.getElementById("room-screen").classList.add("hidden");
+  document.getElementById("game-screen").classList.add("hidden");
+  if (name === "lobby") document.getElementById("lobby-screen").classList.remove("hidden");
+  if (name === "room") document.getElementById("room-screen").classList.remove("hidden");
+  if (name === "game") document.getElementById("game-screen").classList.remove("hidden");
+}
+
+function showCreateRoom() {
+  document.getElementById("create-room-panel").classList.remove("hidden");
+  document.getElementById("create-room-panel").classList.add("flex");
+  document.getElementById("join-room-panel").classList.add("hidden");
+  document.getElementById("join-room-panel").classList.remove("flex");
+}
+
+function showJoinRoom() {
+  document.getElementById("join-room-panel").classList.remove("hidden");
+  document.getElementById("join-room-panel").classList.add("flex");
+  document.getElementById("create-room-panel").classList.add("hidden");
+  document.getElementById("create-room-panel").classList.remove("flex");
+}
+
+function createRoom() {
+  const name = document.getElementById("player-name").value.trim() || "玩家";
+  const config = {
+    totalPlayers: parseInt(document.getElementById("cfg-total").value),
+    aiCount: parseInt(document.getElementById("cfg-ai").value),
+    spyCount: parseInt(document.getElementById("cfg-spy").value)
+  };
+  if (config.aiCount >= config.totalPlayers) {
+    showNotification("AI数量不能大于等于总人数");
+    return;
+  }
+  socket.emit("create_room", { name, config });
+}
+
+function joinRoom() {
+  const name = document.getElementById("player-name").value.trim() || "玩家";
+  const roomId = document.getElementById("join-room-id").value.trim();
+  if (!roomId) {
+    showNotification("请输入房间号");
+    return;
+  }
+  socket.emit("join_room", { roomId, name });
+}
+
+function leaveRoom() {
+  socket.emit("leave_room");
+}
+
+function toggleReady() {
+  socket.emit("toggle_ready");
+}
+
+function startGame() {
+  const theme = document.getElementById("room-theme").value.trim();
+  if (!theme) {
+    showNotification("请输入游戏主题");
+    return;
+  }
+  socket.emit("start_game", { theme });
+}
+
+function enterRoom(roomId, config) {
+  document.getElementById("room-id-display").innerText = roomId;
+  if (config) {
+    document.getElementById("room-config-display").innerText = config.totalPlayers + "人 | " + config.aiCount + "AI | " + config.spyCount + "卧底";
+  }
+  showScreen("room");
+}
+
+function backToLobby() {
+  document.getElementById("game-over-modal").classList.add("hidden");
+  showScreen("lobby");
+  location.reload();
+}
+
+// ==================== 房间渲染 ====================
+function renderRoom() {
+  if (!roomState) return;
+
+  const isHost = roomState.hostId === mySocketId;
+  const me = roomState.players.find(p => p.socketId === mySocketId);
+
+  // 显示/隐藏房主控制面板
+  document.getElementById("host-controls").classList.toggle("hidden", !isHost);
+  document.getElementById("host-controls").classList.toggle("flex", isHost);
+
+  // 更新准备按钮
+  if (me) {
+    const readyBtn = document.getElementById("ready-btn");
+    if (me.isReady) {
+      readyBtn.innerHTML = '<i class="fa-solid fa-times"></i> 取消准备';
+      readyBtn.classList.remove("bg-crazyOrange");
+      readyBtn.classList.add("bg-red-400");
+    } else {
+      readyBtn.innerHTML = '<i class="fa-solid fa-check"></i> 准备';
+      readyBtn.classList.remove("bg-red-400");
+      readyBtn.classList.add("bg-crazyOrange");
+    }
+  }
+
+  // 渲染玩家列表
+  const list = document.getElementById("player-list");
+  list.innerHTML = "";
+  roomState.players.forEach(p => {
+    const div = document.createElement("div");
+    div.className = "flex items-center justify-between border-4 border-black p-2 " + (p.isReady ? "bg-crazyGreen" : "bg-white");
+    div.innerHTML =
+      '<span class="font-bold text-sm">' + (p.isHost ? "👑 " : "") + p.name + (p.socketId === mySocketId ? " (你)" : "") + '</span>' +
+      '<span class="text-xs font-black">' + (p.isReady ? "✅ 已准备" : "⏳ 未准备") + '</span>';
+    list.appendChild(div);
+  });
+
+  // 房主开始按钮状态
+  if (isHost) {
+    const allReady = roomState.players.every(p => p.isReady);
+    const startBtn = document.getElementById("start-game-btn");
+    startBtn.disabled = !allReady;
+  }
+}
+
+// ==================== 游戏渲染 ====================
+function renderGameCards(publicState, isVoting) {
+  gameState = publicState;
+  const container = document.getElementById("game-cards");
+  container.innerHTML = "";
+
+  publicState.players.forEach((p, idx) => {
+    const isMe = idx === myPlayerIndex;
+    const card = document.createElement("div");
+    card.id = "card-" + idx;
+    card.className = "brutal-card p-6 flex flex-col gap-4 min-h-[420px] " + getCardColor(idx) + (p.alive ? "" : " eliminated");
+
+    let wordSection = "";
+    if (isMe && privateInfo) {
+      wordSection =
+        '<div class="perspective-1000 h-28 w-full cursor-pointer" onclick="flipCard(this)">' +
+        '  <div class="flip-card-inner relative w-full h-full">' +
+        '    <div class="absolute inset-0 bg-white border-4 border-black rounded flex flex-col items-center justify-center backface-hidden">' +
+        '      <span class="text-4xl animate-pulse">🤐</span><span class="text-xs font-bold uppercase mt-1">点我看词</span>' +
+        '    </div>' +
+        '    <div class="absolute inset-0 bg-crazyPink border-4 border-black rounded flex flex-col items-center justify-center rotate-y-180 backface-hidden">' +
+        '      <span class="text-xs font-bold text-slate-700 uppercase mb-1">千万别念出来：</span>' +
+        '      <span class="font-heading text-3xl text-black">' + privateInfo.word + '</span>' +
+        '    </div>' +
+        '  </div>' +
+        '</div>';
+    }
+
+    let inputSection = "";
+    if (isMe && p.alive) {
+      inputSection =
+        '<div id="input-area-' + idx + '" class="mt-auto flex flex-col gap-2">' +
+        '  <textarea id="desc-input-' + idx + '" rows="2" maxlength="200" disabled class="w-full bg-white border-4 border-black p-3 text-sm font-bold outline-none resize-none disabled:opacity-50" placeholder="请形容你的词..."></textarea>' +
+        '  <button id="desc-btn-' + idx + '" disabled onclick="submitDescription()" class="w-full brutal-btn bg-crazyPink text-black font-black py-2 text-xs">发送</button>' +
+        '  <div id="vote-area-' + idx + '" class="hidden flex-col gap-2"></div>' +
+        '</div>';
+    }
+
+    card.innerHTML =
+      '<div class="flex items-center gap-3">' +
+      '  <div class="w-12 h-12 rounded-full border-4 border-black flex items-center justify-center bg-white text-2xl">' + getAvatar(idx) + '</div>' +
+      '  <div>' +
+      '    <h3 class="font-heading text-xl">' + p.name + (isMe ? " (你)" : "") + '</h3>' +
+      '    <span class="text-xs bg-white border border-black px-2 py-0.5 rounded font-bold">' + (p.alive ? "存活" : "已淘汰") + '</span>' +
+      '  </div>' +
+      '</div>' +
+      '<div class="w-full h-1 bg-black"></div>' +
+      wordSection +
+      '<div id="history-' + idx + '" class="bg-white border-4 border-black p-2 h-32 overflow-y-auto flex flex-col gap-1"></div>' +
+      inputSection +
+      '<div id="vote-display-' + idx + '" class="hidden mt-2 bg-white border-4 border-black p-2 text-center">' +
+      '  <span class="text-[10px] text-gray-500 uppercase block font-bold">投票论断：</span>' +
+      '  <span id="vote-target-' + idx + '" class="text-xs text-red-600 font-black">侦查中...</span>' +
+      '</div>';
+
+    container.appendChild(card);
+  });
+}
+
+function getCardColor(idx) {
+  const colors = ["bg-crazyYellow", "bg-crazyPink", "bg-crazyGreen", "bg-crazyCyan", "bg-crazyOrange", "bg-crazyYellow", "bg-crazyPink", "bg-crazyGreen"];
+  return colors[idx % colors.length];
+}
+
+function getAvatar(idx) {
+  const avatars = ["🥸", "🤡", "🤯", "🤪", "😎", "😈", "👻", "🤖"];
+  return avatars[idx % avatars.length];
+}
+
+function flipCard(el) {
+  el.querySelector(".flip-card-inner").classList.toggle("rotate-y-180");
+}
+
+function highlightSpeaker(idx) {
+  document.querySelectorAll("[id^='card-']").forEach(c => c.classList.remove("active-turn"));
+  const card = document.getElementById("card-" + idx);
+  if (card) card.classList.add("active-turn");
+}
+
+function addPlayerSpeech(idx, name, text, round) {
+  const history = document.getElementById("history-" + idx);
+  if (!history) return;
+  history.insertAdjacentHTML("beforeend",
+    '<div class="border-b border-dashed border-gray-300 pb-1">' +
+    '<span class="text-[10px] font-bold text-gray-500">第' + round + '轮</span>' +
+    '<p class="text-sm font-bold text-slate-800 leading-snug">' + text + '</p>' +
+    '</div>'
+  );
+  history.scrollTop = history.scrollHeight;
+}
+
+function updatePlayerAlive(idx, alive) {
+  const card = document.getElementById("card-" + idx);
+  if (card) {
+    if (alive) {
+      card.classList.remove("eliminated");
+    } else {
+      card.classList.add("eliminated");
+    }
+  }
+}
+
+function enableMyInput() {
+  const input = document.getElementById("desc-input-" + myPlayerIndex);
+  const btn = document.getElementById("desc-btn-" + myPlayerIndex);
+  if (input) {
+    input.disabled = false;
+    input.focus();
+  }
+  if (btn) btn.disabled = false;
+}
+
+function submitDescription() {
+  const input = document.getElementById("desc-input-" + myPlayerIndex);
+  if (!input) return;
+  const text = input.value.trim();
+  if (text.length < 2) {
+    showNotification("发言太短了！");
+    return;
+  }
+  socket.emit("submit_description", { description: text, innerThought: "" });
+  input.value = "";
+  input.disabled = true;
+  document.getElementById("desc-btn-" + myPlayerIndex).disabled = true;
+}
+
+function enableVoting(publicState) {
+  const voteArea = document.getElementById("vote-area-" + myPlayerIndex);
+  if (!voteArea) return;
+  voteArea.classList.remove("hidden");
+  voteArea.classList.add("flex");
+  voteArea.innerHTML = "";
+
+  publicState.players.forEach((p, idx) => {
+    if (!p.alive || idx === myPlayerIndex) return;
+    const btn = document.createElement("button");
+    btn.className = "brutal-btn bg-red-400 text-black font-black py-2 text-xs";
+    btn.innerText = "投 " + p.name;
+    btn.onclick = () => submitVote(idx);
+    voteArea.appendChild(btn);
+  });
+}
+
+function submitVote(targetIndex) {
+  socket.emit("submit_vote", { targetIndex, reason: "", innerThought: "" });
+  const voteArea = document.getElementById("vote-area-" + myPlayerIndex);
+  if (voteArea) {
+    voteArea.innerHTML = '<p class="text-sm font-bold text-gray-500">已投票，等待其他人...</p>';
+  }
+}
+
+function clearVotes() {
+  document.querySelectorAll("[id^='card-']").forEach(c => c.classList.remove("active-turn"));
+  // 清空投票显示
+  for (let i = 0; i < 8; i++) {
+    const vd = document.getElementById("vote-display-" + i);
+    if (vd) vd.classList.add("hidden");
+  }
+}
+
+// ==================== 游戏结束 ====================
+function showGameOver(data) {
+  const modal = document.getElementById("game-over-modal");
+  const badge = document.getElementById("final-badge");
+  const title = document.getElementById("final-title");
+  const summary = document.getElementById("final-summary");
+
+  if (data.winner === "civilian") {
+    badge.innerText = "出 院 啦 ！";
+    badge.className = "px-4 py-1.5 bg-crazyGreen border-2 border-black text-sm font-black uppercase inline-block mb-3";
+    title.innerText = "卧底当场被送进医院";
+    title.className = "font-heading text-4xl text-black mb-2";
+    summary.innerText = "平民团结一致，成功把卧底抓出来了！";
+  } else {
+    badge.innerText = "全 员 破 防 ！";
+    badge.className = "px-4 py-1.5 bg-red-400 border-2 border-black text-sm font-black uppercase inline-block mb-3";
+    title.innerText = "卧底演技太好，平民全员抓狂";
+    title.className = "font-heading text-4xl text-red-600 mb-2";
+    summary.innerText = "卧底靠着极强的心理素质存活到了最后！";
+  }
+
+  document.getElementById("final-flat").innerText = data.words.flat;
+  document.getElementById("final-spy").innerText = data.words.spy;
+  document.getElementById("final-comment").innerText = data.comment || "院长脑子短路了...";
+
+  modal.classList.remove("hidden");
+}
+
+// ==================== 工具函数 ====================
+function updateConnStatus(connected, text) {
+  const el = document.getElementById("conn-status");
+  const color = connected ? "text-green-600" : "text-red-500";
+  el.innerHTML = '连接状态: <span class="' + color + ' font-black">' + text + '</span>';
+}
+
+function showNotification(msg) {
+  const notif = document.getElementById("notification");
+  document.getElementById("notification-msg").innerText = msg;
+  notif.classList.remove("translate-y-[-150%]", "opacity-0");
+  notif.classList.add("translate-y-0", "opacity-100");
+  setTimeout(() => {
+    notif.classList.remove("translate-y-0", "opacity-100");
+    notif.classList.add("translate-y-[-150%]", "opacity-0");
+  }, 3000);
+}
+
+function log(text) {
+  const container = document.getElementById("log-content");
+  const p = document.createElement("p");
+  p.className = "leading-relaxed";
+  p.innerText = text;
+  container.appendChild(p);
+  container.scrollTop = container.scrollHeight;
+}
+
+// ==================== 初始化 ====================
+window.onload = function() {
+  connect();
+};
+</script>
+</body>
+</html>

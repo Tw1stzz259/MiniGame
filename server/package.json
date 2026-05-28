@@ -1,0 +1,16 @@
+{
+  "name": "undercover-server",
+  "version": "1.0.0",
+  "description": "谁是卧底 / 狼人杀 联机游戏后端",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "socket.io": "^4.7.4",
+    "dotenv": "^16.3.1",
+    "uuid": "^9.0.1"
+  }
+}
