@@ -38,9 +38,39 @@ function generateRoomId() {
   return Math.random().toString(36).substring(2, 8).toUpperCase();
 }
 
+// 获取所有房间列表（给大厅展示用）
+function getRoomList() {
+  const list = [];
+  for (const [roomId, room] of rooms) {
+    const maxHumans = room.config.totalPlayers - room.config.aiCount;
+    const humanCount = room.players.size;
+    list.push({
+      roomId,
+      hostName: room.players.size > 0 ? Array.from(room.players.values())[0].name : "-",
+      status: room.status, // waiting / playing / finished
+      humanCount,
+      maxHumans,
+      totalPlayers: room.config.totalPlayers,
+      aiCount: room.config.aiCount,
+      spyCount: room.config.spyCount,
+      isFull: humanCount >= maxHumans
+    });
+  }
+  return list;
+}
+
+// 向所有未在房间中的玩家广播房间列表更新
+function broadcastRoomList() {
+  const list = getRoomList();
+  io.emit("room_list_update", list);
+}
+
 // Socket.io 连接处理
 io.on("connection", (socket) => {
   console.log("玩家连接:", socket.id);
+
+  // 连接时发送房间列表
+  socket.emit("room_list_update", getRoomList());
 
   let currentRoomId = null;
 
@@ -64,6 +94,7 @@ io.on("connection", (socket) => {
       currentRoomId = roomId;
       socket.emit("room_created", { roomId, config: room.config });
     }
+    broadcastRoomList();
   });
 
   // 加入房间
@@ -84,6 +115,7 @@ io.on("connection", (socket) => {
       currentRoomId = roomId.toUpperCase();
       socket.emit("room_joined", { roomId: roomId.toUpperCase() });
     }
+    broadcastRoomList();
   });
 
   // 离开房间
@@ -92,9 +124,15 @@ io.on("connection", (socket) => {
     const room = rooms.get(currentRoomId);
     if (room) {
       room.leave(socket.id);
+      // 如果房间被销毁了（房主离开），从map中删除
+      if (room.players.size === 0 || !room.hostId) {
+        rooms.delete(currentRoomId);
+        console.log("清理房间（离开触发）:", currentRoomId);
+      }
       currentRoomId = null;
       socket.emit("room_left");
     }
+    broadcastRoomList();
   });
 
   // 准备/取消准备
@@ -115,7 +153,10 @@ io.on("connection", (socket) => {
   socket.on("start_game", (data) => {
     if (!currentRoomId) return;
     const room = rooms.get(currentRoomId);
-    if (room) room.startGame(socket.id, data?.theme);
+    if (room) {
+      room.startGame(socket.id, data?.theme);
+      broadcastRoomList();
+    }
   });
 
   // 提交发言
@@ -142,6 +183,15 @@ io.on("connection", (socket) => {
     room.submitVote(player.index, data.targetIndex, data.reason, data.innerThought);
   });
 
+  // 游戏结束后返回房间
+  socket.on("back_to_room", () => {
+    if (!currentRoomId) return;
+    const room = rooms.get(currentRoomId);
+    if (!room) return;
+    room.resetRoom();
+    broadcastRoomList();
+  });
+
   // 断连处理
   socket.on("disconnect", () => {
     console.log("玩家断开:", socket.id);
@@ -149,8 +199,14 @@ io.on("connection", (socket) => {
       const room = rooms.get(currentRoomId);
       if (room) {
         room.leave(socket.id);
+        // 如果房间被销毁了（房主离开），从map中删除
+        if (room.players.size === 0 || !room.hostId) {
+          rooms.delete(currentRoomId);
+          console.log("清理房间（断连触发）:", currentRoomId);
+        }
       }
       currentRoomId = null;
+      broadcastRoomList();
     }
   });
 });
@@ -162,6 +218,7 @@ setInterval(() => {
       room.destroy();
       rooms.delete(roomId);
       console.log("清理空房间:", roomId);
+      broadcastRoomList();
     }
   }
 }, 60000);

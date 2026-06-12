@@ -174,15 +174,16 @@ class GameEngine {
   enterVotingPhase() {
     this.phase = GAME_PHASE.VOTING;
     this.currentVotes = new Array(this.players.length).fill(0);
+    this.currentVoteReasons = [];
   }
 
   // 提交投票
-  submitVote(playerIndex, targetIndex) {
+  submitVote(playerIndex, targetIndex, reason) {
     if (!this.players[playerIndex].alive) return false;
     if (!this.players[targetIndex].alive) return false;
     if (playerIndex === targetIndex) return false;
     this.currentVotes[playerIndex] = targetIndex + 1; // 存为1-based，方便resolveVote统计
-    this.players[playerIndex].votes.push({ round: this.round, target: targetIndex });
+    this.players[playerIndex].votes.push({ round: this.round, target: targetIndex, reason: reason || "" });
     return true;
   }
 
@@ -239,6 +240,7 @@ class GameEngine {
       descriptions: [...this.currentDescriptions],
       eliminated: eliminatedIndex,
       votes: [...this.currentVotes],
+      voteReasons: [...(this.currentVoteReasons || [])],
       isSpy: this.players[eliminatedIndex].role === ROLE.SPY
     });
 
@@ -273,6 +275,7 @@ class GameEngine {
     this.round++;
     this.currentDescriptions = new Array(this.players.length).fill("");
     this.currentVotes = new Array(this.players.length).fill(0);
+    this.currentVoteReasons = [];
     this.phase = GAME_PHASE.SPEAKING;
     this.currentSpeaker = 0;
     this.advanceToNextAliveSpeaker();
@@ -290,6 +293,15 @@ class GameEngine {
             text += "- " + this.players[i].name + ": \"" + d + "\"\n";
           }
         });
+        // 显示投票结果和理由
+        if (r.voteReasons && r.voteReasons.length > 0) {
+          text += "投票结果：\n";
+          r.voteReasons.forEach(v => {
+            text += "- " + this.players[v.voterIndex].name + " 投给 " + this.players[v.targetIndex].name;
+            if (v.reason) text += "（" + v.reason + "）";
+            text += "\n";
+          });
+        }
         text += "结果：" + this.players[r.eliminated].name + "被淘汰（" + (r.isSpy ? '卧底' : '平民') + "）\n";
       });
     }
@@ -299,6 +311,16 @@ class GameEngine {
         text += "- " + this.players[i].name + ": \"" + d + "\"\n";
       }
     });
+    // 显示当前轮已有的投票理由
+    const currentVoteReasons = this.currentVoteReasons || [];
+    if (currentVoteReasons.length > 0) {
+      text += "已有投票：\n";
+      currentVoteReasons.forEach(v => {
+        text += "- " + this.players[v.voterIndex].name + " 投给 " + this.players[v.targetIndex].name;
+        if (v.reason) text += "（" + v.reason + "）";
+        text += "\n";
+      });
+    }
     text += "\n存活玩家：";
     this.players.forEach((p, i) => {
       if (p.alive) text += p.name + " ";

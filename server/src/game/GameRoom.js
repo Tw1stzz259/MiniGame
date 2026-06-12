@@ -66,13 +66,19 @@ class GameRoom {
     player.socket.leave(this.id);
     this.players.delete(socketId);
 
-    // 房主离开，转让房主
-    if (this.hostId === socketId && this.players.size > 0) {
-      this.hostId = this.players.keys().next().value;
+    const isHost = socketId === this.hostId;
+
+    // 房主离开，直接销毁房间（通知其他玩家房间已关闭）
+    if (isHost) {
+      this.broadcast("room_closed", { reason: "房主已离开，房间关闭" });
+      this.hostId = null;
+      this.players.clear();
+      this.destroy();
+      return;
     }
 
     if (this.status === "playing") {
-      // 游戏中有人离开，标记为离线（可以后续做断线重连）
+      // 游戏中有人离开，标记为离线
       this.broadcast("player_left", { socketId, name: player.name });
     } else {
       this.broadcastRoomState();
@@ -255,11 +261,37 @@ class GameRoom {
     this.engine.enterVotingPhase();
 
     this.broadcast("voting_phase", {
-      publicState: this.engine.getPublicState()
+      publicState: this.engine.getPublicState(),
+      countdown: 30
     });
 
-    // AI自动投票
+    // 30秒倒计时，超时未投的真人玩家自动弃票
+    this.voteTimeout = setTimeout(() => {
+      this.handleVoteTimeout();
+    }, 30000);
+
+    // AI延迟2秒后开始投票
     setTimeout(() => this.handleAIVotes(), 2000);
+  }
+
+  // 投票超时处理
+  handleVoteTimeout() {
+    if (!this.engine || this.engine.phase !== GAME_PHASE.VOTING) return;
+
+    // 检查哪些存活真人玩家还没投票
+    for (let i = 0; i < this.engine.players.length; i++) {
+      const p = this.engine.players[i];
+      if (p.alive && !p.isAI && this.engine.currentVotes[i] === 0) {
+        // 自动弃票（随机投一个存活玩家）
+        const validTargets = this.engine.players
+          .map((pl, idx) => ({ idx, alive: pl.alive }))
+          .filter(x => x.alive && x.idx !== i);
+        if (validTargets.length > 0) {
+          const randomTarget = validTargets[Math.floor(Math.random() * validTargets.length)];
+          this.submitVote(i, randomTarget.idx, "超时未投票，系统随机", "");
+        }
+      }
+    }
   }
 
   // AI投票
@@ -298,13 +330,17 @@ class GameRoom {
   submitVote(playerIndex, targetIndex, reason, innerThought) {
     if (!this.engine || this.engine.phase !== GAME_PHASE.VOTING) return false;
 
-    const success = this.engine.submitVote(playerIndex, targetIndex);
+    const success = this.engine.submitVote(playerIndex, targetIndex, reason);
     if (!success) return false;
 
     const player = this.engine.players[playerIndex];
     const target = this.engine.players[targetIndex];
 
-    // 广播投票（只显示谁投了谁，不显示具体玩家是谁投的，直到所有人都投完）
+    // 存储投票理由到当前轮
+    if (!this.engine.currentVoteReasons) this.engine.currentVoteReasons = [];
+    this.engine.currentVoteReasons.push({ voterIndex: playerIndex, targetIndex, reason: reason || "", innerThought: innerThought || "" });
+
+    // 广播投票
     this.broadcast("vote_cast", {
       playerIndex,
       name: player.name,
@@ -316,6 +352,7 @@ class GameRoom {
 
     // 检查是否所有人都投票了
     if (this.engine.isAllVoted()) {
+      if (this.voteTimeout) clearTimeout(this.voteTimeout);
       setTimeout(() => this.resolveElimination(), 2000);
     }
 
@@ -401,8 +438,23 @@ class GameRoom {
       words: this.engine.words,
       roles,
       comment,
-      history: this.engine.roundHistory
+      history: this.engine.roundHistory,
+      roomId: this.id
     });
+  }
+
+  // 游戏结束后重置房间，回到等待状态
+  resetRoom() {
+    this.status = "waiting";
+    this.engine = null;
+    // 重置所有玩家准备状态
+    this.players.forEach(p => {
+      p.isReady = false;
+      p.index = -1;
+    });
+    if (this.speakTimeout) clearTimeout(this.speakTimeout);
+    if (this.voteTimeout) clearTimeout(this.voteTimeout);
+    this.broadcastRoomState();
   }
 
   // 广播房间状态
